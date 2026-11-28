@@ -1,0 +1,60 @@
+<resources>
+    <string name="app_name">MB Animes</string>
+    <string name="tab_home">Início</string>
+    <string name="tab_catalog">Navegar</string>
+    <string name="tab_library">Biblioteca</string>
+    <string name="tab_downloads">Downloads</string>
+
+    <string name="downloads_title">Downloads</string>
+    <string name="downloads_wifi_only">Só Wi-Fi</string>
+    <string name="downloads_empty">Ainda não tens episódios descarregados.\nNo player, toca em “Baixar” para ver offline.</string>
+    <string name="state_queued">Na fila…</string>
+    <string name="state_downloading">A descarregar… %1$d%%</string>
+    <string name="state_paused">Em pausa · %1$d%%</string>
+    <string name="state_done">Pronto para ver offline · %1$s</string>
+    <string name="state_failed">Falhou: %1$s</string>
+    <string name="state_wifi_wait">Em pausa: à espera de Wi-Fi</string>
+    <string name="action_play">Reproduzir</string>
+    <string name="action_pause">Pausar</string>
+    <string name="action_resume">Retomar</string>
+    <string name="action_delete">Apagar</string>
+    <string name="delete_title">Apagar download?</string>
+    <string name="delete_message">“%1$s” será removido deste dispositivo.</string>
+    <string name="cancel">Cancelar</string>
+    <string name="back">Voltar</string>
+    <string name="file_missing">O ficheiro já não existe no dispositivo.</string>
+
+    <string name="notif_channel">Downloads</string>
+    <string name="notif_title">MB Animes</string>
+    <string name="notif_text">A descarregar episódios…</string>
+    <string name="notif_open">Abrir downloads</string>
+
+    <string name="search">Pesquisar</string>
+    <string name="downloads_wifi_only_long">Descarregar só com Wi-Fi</string>
+    <string name="downloads_empty_title">Sem downloads</string>
+    <string name="downloads_summary_none">Os teus episódios offline aparecem aqui</string>
+    <string name="downloads_summary">%1$d episódio(s) · %2$s</string>
+    <string name="error_title">Sem ligação</string>
+    <string name="error_text">Verifica a tua internet e tenta de novo.</string>
+    <string name="error_retry">Tentar de novo</string>
+    <string name="error_downloads">Ver downloads offline</string>
+    <string name="more">Mais opções</string>
+    <string name="menu_reload">Recarregar</string>
+    <string name="menu_share">Partilhar</string>
+    <string name="menu_site_menu_show">Mostrar menu do site</string>
+    <string name="menu_site_menu_hide">Ocultar menu do site</string>
+    <string name="share_chooser">Partilhar com</string>
+    <string name="seek_back">−10 s</string>
+    <string name="seek_fwd">+10 s</string>
+    <string name="state_done_public">Guardado em Downloads/MB Animes · %1$s</string>
+
+    <string name="close">Fechar</string>
+    <string name="maintenance_title">Em manutenção</string>
+    <string name="maintenance_default">Estamos em manutenção. Volta já.</string>
+    <string name="update_required_title">Atualização necessária</string>
+    <string name="update_required_text">Esta versão do app já não é suportada. Atualiza para continuar.</string>
+    <string name="update_available_title">Nova versão disponível</string>
+    <string name="update_available_text">Há uma versão nova do MB Animes com melhorias e correções.</string>
+    <string name="update_now">Atualizar</string>
+    <string name="update_later">Agora não</string>
+</resources>
