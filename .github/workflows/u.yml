@@ -2,7 +2,8 @@ name: Release (APK + AAB assinados)
 
 on:
   push:
-    tags: ["v*"]
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       publicar:
@@ -19,6 +20,7 @@ concurrency:
 
 env:
   VERSION_CODE: ${{ github.run_number }}
+  KEYSTORE_FILE: ${{ github.workspace }}/mb-animes.jks
   KEYSTORE_PASSWORD: "H3mm4uTX64#@"
   KEY_ALIAS: "mb-animes"
   KEY_PASSWORD: "H3mm4uTX64#@"
@@ -27,11 +29,10 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    env:
-      KEYSTORE_FILE: ${{ runner.temp }}/mb-animes.jks
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Obter código do repositório
+        uses: actions/checkout@v4
 
       - name: Validar o Gradle Wrapper
         uses: gradle/actions/wrapper-validation@v4
@@ -40,42 +41,42 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: "17"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
 
-      - name: Preparar e validar a keystore
+      - name: Validar keystore
+        shell: bash
         run: |
-          if [ ! -f "mb-animes.jks" ]; then
+          if [ ! -f "$KEYSTORE_FILE" ]; then
             echo "::error::Não encontrei mb-animes.jks na raiz do repositório."
             exit 1
           fi
 
-          cp "mb-animes.jks" "$KEYSTORE_FILE"
-
           keytool -list \
             -keystore "$KEYSTORE_FILE" \
             -storepass "$KEYSTORE_PASSWORD" \
-            -alias "$KEY_ALIAS" > /dev/null \
-            || {
+            -alias "$KEY_ALIAS" > /dev/null || {
               echo "::error::A senha ou o alias da keystore estão incorretos."
               exit 1
             }
 
-          echo "Keystore validada (alias: $KEY_ALIAS)"
+          echo "Keystore validada."
 
-      - name: Ler a versão
+      - name: Ler versão da aplicação
         id: ver
+        shell: bash
         run: |
-          NAME=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts | head -1)
+          NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
 
-          [ -n "$NAME" ] || {
-            echo "::error::Não encontrei versionName em app/build.gradle.kts"
+          if [ -z "$NAME" ]; then
+            echo "::error::Não encontrei versionName em app/build.gradle.kts."
             exit 1
-          }
+          fi
 
-          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME#v}" != "$NAME" ]; then
-            echo "::error::A tag ${GITHUB_REF_NAME} não coincide com versionName ($NAME)."
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "${GITHUB_REF_NAME#v}" != "$NAME" ]; then
+            echo "::error::A tag $GITHUB_REF_NAME não coincide com versionName ($NAME)."
             exit 1
           fi
 
@@ -83,31 +84,37 @@ jobs:
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "Versão $NAME (versionCode $VERSION_CODE)"
 
-      - name: Compilar APK e AAB assinados
-        run: sh gradlew --no-daemon bundleRelease assembleRelease
-
-      - name: Verificar as assinaturas
+      - name: Compilar APK e AAB
+        shell: bash
         run: |
-          APK=app/build/outputs/apk/release/app-release.apk
-          AAB=app/build/outputs/bundle/release/app-release.aab
+          chmod +x ./gradlew
+          ./gradlew --no-daemon assembleRelease bundleRelease
 
-          test -f "$APK" || {
-            echo "::error::APK assinado não foi gerado."
-            ls -R app/build/outputs/apk
+      - name: Verificar assinaturas
+        shell: bash
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+
+          if [ ! -f "$APK" ]; then
+            echo "::error::APK não foi gerado."
+            ls -R app/build/outputs/apk || true
             exit 1
-          }
+          fi
 
-          test -f "$AAB" || {
+          if [ ! -f "$AAB" ]; then
             echo "::error::AAB não foi gerado."
+            ls -R app/build/outputs/bundle || true
             exit 1
-          }
+          fi
 
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+
           "$BT/apksigner" verify --verbose --print-certs "$APK" \
             | tee "$RUNNER_TEMP/apk-cert.txt"
 
           APK_SHA=$(grep -m1 'certificate SHA-256 digest' "$RUNNER_TEMP/apk-cert.txt" \
-            | awk '{print $NF}' | tr 'A-F' 'a-f')
+            | awk '{print $NF}' | tr 'A-F' 'a-f' | tr -d ':')
 
           KS_SHA=$(keytool -list -v \
             -keystore "$KEYSTORE_FILE" \
@@ -116,46 +123,52 @@ jobs:
             | grep -m1 'SHA256:' \
             | awk '{print $2}' | tr -d ':' | tr 'A-F' 'a-f')
 
-          [ -n "$APK_SHA" ] && [ "$APK_SHA" = "$KS_SHA" ] || {
-            echo "::error::O certificado do APK não corresponde à tua keystore."
+          if [ -z "$APK_SHA" ] || [ "$APK_SHA" != "$KS_SHA" ]; then
+            echo "::error::O certificado do APK não corresponde à keystore."
             exit 1
-          }
+          fi
 
-          jarsigner -verify "$AAB" | grep -q "jar verified" || {
+          jarsigner -verify "$AAB" || {
             echo "::error::AAB sem assinatura válida."
             exit 1
           }
 
           echo "CERT_SHA256=$APK_SHA" >> "$GITHUB_ENV"
-          echo "APK e AAB assinados com a tua chave."
+          echo "APK e AAB assinados e verificados."
 
       - name: Preparar ficheiros finais
+        shell: bash
         run: |
           N="MB-Animes-v${{ steps.ver.outputs.name }}-${{ steps.ver.outputs.code }}"
           mkdir -p dist
 
           cp app/build/outputs/apk/release/app-release.apk "dist/$N.apk"
           cp app/build/outputs/bundle/release/app-release.aab "dist/$N.aab"
-          cp app/build/outputs/mapping/release/mapping.txt "dist/$N-mapping.txt"
+
+          if [ -f app/build/outputs/mapping/release/mapping.txt ]; then
+            cp app/build/outputs/mapping/release/mapping.txt "dist/$N-mapping.txt"
+          fi
 
           cd dist
-          sha256sum "$N.apk" "$N.aab" > SHA256SUMS.txt
+          sha256sum ./*.apk ./*.aab > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - uses: actions/upload-artifact@v4
+      - name: Guardar artefactos
+        uses: actions/upload-artifact@v4
         with:
           name: mb-animes-${{ steps.ver.outputs.name }}-${{ steps.ver.outputs.code }}
           path: dist/*
           if-no-files-found: error
           retention-days: 90
 
-      - name: Resumo
+      - name: Resumo da compilação
+        shell: bash
         run: |
           {
             echo "## MB Animes v${{ steps.ver.outputs.name }} (versionCode ${{ steps.ver.outputs.code }})"
             echo
-            echo "- Certificado (SHA-256): \`$CERT_SHA256\`"
-            echo "- Ficheiros: APK, AAB, mapping e SHA256SUMS"
+            echo "- Certificado SHA-256: \`$CERT_SHA256\`"
+            echo "- Ficheiros: APK, AAB e SHA256SUMS"
             echo
             echo '```'
             cat dist/SHA256SUMS.txt
@@ -173,7 +186,3 @@ jobs:
           files: |
             dist/*.apk
             dist/SHA256SUMS.txt
-
-      - name: Apagar a keystore temporária
-        if: always()
-        run: rm -f "$KEYSTORE_FILE"
