@@ -6,36 +6,16 @@ App nativo (Kotlin) que envolve o site `mb-animes.ct.ws` e acrescenta o que um s
 - **Player offline** (Media3/ExoPlayer) que lembra a posição.
 - **Favoritos** e **Continuar a assistir** (separador *Biblioteca*, guardado no aparelho; também funciona no site).
 - Barra inferior (Início · Navegar · Biblioteca · Downloads), splash, ecrã inteiro com rotação automática, ecrã de erro offline, links externos abrem no navegador.
-- Preparado para a Play Store: `targetSdk 36`, R8 + shrink de recursos, `versionCode` automático, workflow de release que gera **AAB + APK assinados**.
+- `targetSdk 36` e `versionCode` automático.
 
 ## Como o download funciona
 O botão "Baixar" do player chama `window.MBApp.download(...)` (só existe dentro do app). O app descarrega o mesmo link que está a tocar, com os cookies do WebView (o InfinityFree bloqueia pedidos sem o cookie anti-bot). Os ficheiros ficam na pasta privada do app (sem pedir permissão de armazenamento; apagam-se ao desinstalar).
 
-## Compilar
-- **Debug**: faz push para `main` → Actions > *Build APK (debug)* → artefacto `app-debug`.
-- **Release**: ver abaixo.
-
-## Assinar e gerar o release
-1. Cria a chave (uma vez; **guarda o ficheiro e as senhas em vários sítios — se perderes, não consegues atualizar o app**):
-   ```
-   keytool -genkeypair -v -keystore mbanimes.jks -alias mbanimes -keyalg RSA -keysize 2048 -validity 10000
-   ```
-   (Termux: `pkg install openjdk-17`)
-2. No GitHub: Settings > Secrets and variables > Actions > New secret:
-   - `KEYSTORE_BASE64` = saída de `base64 -w0 mbanimes.jks`
-   - `KEYSTORE_PASSWORD`, `KEY_ALIAS` (ex.: `mbanimes`), `KEY_PASSWORD`
-3. Actions > *Release (AAB + APK assinados)* > Run workflow. Sai `app-release.aab` (Play Store) e `app-release.apk` (para o teu site). O `versionCode` sobe sozinho a cada execução.
-
-## Antes de publicar — checklist
-- [ ] Sobe os ficheiros PHP novos/alterados para o site (zip `mb-animes-php`) e adiciona em `app/config.php`: `'contact_email' => 'o-teu@email.com'` (usado nas páginas `/privacidade` e `/termos`).
-- [ ] Mudaste de domínio? Altera `SITE_URL` em `app/build.gradle.kts` **e** `android:host` no `AndroidManifest.xml`.
-- [ ] `applicationId` (`com.mbanimes.app`) é definitivo depois da primeira publicação.
-- [ ] Rever a Política de Privacidade (`/privacidade`) — é um modelo, não aconselhamento jurídico.
-- [ ] Play Console: ícone 512×512, imagem de destaque 1024×500, ≥2 capturas de ecrã, classificação etária, formulário *Data safety*, URL da política de privacidade.
-- [ ] Testar num telemóvel real: download mp4, download HLS, pausa/retoma, ver offline, rodar o ecrã, modo avião.
-
-## Aviso importante sobre a Google Play
-O Google Play exige que tenhas direitos sobre o conteúdo que o app mostra. Se os episódios vêm de servidores de terceiros sem licença, a revisão pode rejeitar o app ou suspender a conta de programador. Alternativas: distribuir o APK pelo teu site/Facebook, ou publicar na Play Store só com conteúdo licenciado/próprio.
+## Compilar (versão de teste, sem secrets)
+1. Envia o `.zip` do projeto (ou os ficheiros extraídos) para o repositório.
+2. Garante que existe `.github/workflows/build.yml`.
+3. Actions > *Build debug* > Run workflow.
+4. Descarrega o artefacto `app-debug`.
 
 ## Estrutura
 ```
@@ -88,5 +68,15 @@ Ao terminar, o vídeo é copiado para **Downloads/MB Animes** (aparece na app Fi
 | "Continuar a ver" / favoritos de antes (slugs antigos) | ✔ o site redireciona; o link guardado já inclui o `?a=` |
 | `SITE_URL` e `android:host` do manifesto | ⚠ têm de coincidir com o domínio **atual** do site (agora: `mb-animes.ct.ws`) |
 
-## Publicar (assinado)
-Passo a passo em **`PUBLICAR.md`**: `sh gerar-keystore.sh` cria a chave, 4 secrets no GitHub e `git tag vX.Y.Z && git push origin vX.Y.Z` gera o APK/AAB assinados, verificados e publicados em *Releases*.
+## Anúncios (Start.io)
+- **Banner** fixo por baixo do conteúdo (some em ecrã inteiro e com o teclado aberto) e **anúncio de ecrã inteiro** ao abrir episódios: os 2 primeiros são livres e depois 1 a cada 3, com pelo menos 5 minutos entre anúncios. Nunca no player offline (downloads).
+- **Controlo remoto** (sem nova versão do app), em `app/config.php` do site:
+  ```php
+  'ads_enabled' => true,        // false = desliga todos os anúncios
+  'ads_first_free' => 2,        // episódios sem anúncio no início
+  'ads_every' => 3,             // depois, um anúncio a cada N episódios
+  'ads_min_gap_sec' => 300,     // mínimo entre anúncios de ecrã inteiro
+  ```
+- **Nunca cliques nos teus próprios anúncios reais** (a Start.io pode suspender a conta). Para testar usa a build debug.
+- **ID:** versão de teste, usa o ID de demonstração da Start.io (definido em `app/build.gradle.kts`).
+

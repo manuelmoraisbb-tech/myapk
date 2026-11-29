@@ -38,6 +38,16 @@ object RemoteConfig {
     }
 
     private fun apply(a: AppCompatActivity, c: JSONObject) {
+        // anúncios: o site liga/desliga e ajusta a frequência sem nova versão do app
+        c.optJSONObject("ads")?.let { ads ->
+            Ads.configure(
+                ads.optBoolean("enabled", true),
+                ads.optInt("firstFree", 2),
+                ads.optInt("every", 3),
+                ads.optInt("minGapSec", 300)
+            )
+            (a as? MainActivity)?.refreshAds()
+        }
         if (showing?.isShowing == true) return
         val min = c.optInt("minAppVersion", 1)
         val latest = c.optInt("latestAppVersion", 1)

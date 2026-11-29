@@ -9,10 +9,6 @@ import com.mbanimes.app.download.PublicStorage
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
-import com.startapp.sdk.adsbase.Ad
-import com.startapp.sdk.adsbase.adlisteners.AdEventListener
-import com.startapp.sdk.adsbase.StartAppAd
-import com.startapp.sdk.adsbase.adlisteners.AdDisplayListener
 
 /** Ponte entre o JavaScript do site (window.MBApp) e o gestor de downloads nativo. */
 class WebBridge(private val activity: MainActivity) {
@@ -59,52 +55,11 @@ class WebBridge(private val activity: MainActivity) {
             )
             val base = if (old != null && old.url == url && old.state != DlState.DONE) old else fresh
 
-            // Contador partilhado e persistente: mostra anúncio em cada 2.º pedido válido.
-            val prefs = ctx.getSharedPreferences("startio_download_ads", android.content.Context.MODE_PRIVATE)
-            val count = prefs.getInt("download_count", 0) + 1
-            prefs.edit().putInt("download_count", count).apply()
-
-            activity.runOnUiThread {
-                activity.ensureNotificationPermission()
-                if (count % 2 == 0) {
-                    showAdThenDownload(base)
-                } else {
-                    startDownload(base)
-                }
-            }
+            activity.runOnUiThread { activity.ensureNotificationPermission() }
+            Downloads.start(ctx, base)
             "ok"
         } catch (e: Exception) {
             "error:" + (e.message ?: "falha")
-        }
-    }
-
-
-    private fun startDownload(item: DownloadItem) {
-        Downloads.start(activity.applicationContext, item)
-    }
-
-    private fun showAdThenDownload(item: DownloadItem) {
-        val ad = StartAppAd(activity)
-        var continued = false
-        fun continueOnce() {
-            if (continued) return
-            continued = true
-            startDownload(item)
-        }
-        try {
-            ad.loadAd(object : AdEventListener {
-                override fun onReceiveAd(loadedAd: Ad) {
-                    ad.showAd(object : AdDisplayListener {
-                        override fun adHidden(ad: Ad) = continueOnce()
-                        override fun adDisplayed(ad: Ad) {}
-                        override fun adClicked(ad: Ad) {}
-                        override fun adNotDisplayed(ad: Ad) = continueOnce()
-                    })
-                }
-                override fun onFailedToReceiveAd(ad: Ad?) = continueOnce()
-            })
-        } catch (_: Exception) {
-            continueOnce()
         }
     }
 

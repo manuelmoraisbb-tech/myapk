@@ -148,9 +148,24 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         b.webView.onResume()
         RemoteConfig.check(this)   // manutenção / atualização (no máximo de 10 em 10 minutos)
+        refreshAds()
+        Ads.preload(this)          // anúncio de ecrã inteiro preparado para o próximo episódio
+    }
+
+    /** Liga/desliga o banner (nunca em ecrã inteiro nem com o teclado aberto). Também chamado pelo RemoteConfig. */
+    fun refreshAds() {
+        Ads.init(application)
+        Ads.attachBanner(b.adContainer)
+        updateAdBar()
+    }
+
+    private fun updateAdBar() {
+        b.adContainer.visibility =
+            if (Ads.bannerAllowed() && customView == null && !imeVisible) View.VISIBLE else View.GONE
     }
 
     override fun onDestroy() {
+        Ads.release()
         b.skeleton.removeCallbacks(hideSkeletonRunnable)
         (b.webView.parent as? ViewGroup)?.removeView(b.webView)
         b.webView.stopLoading()
@@ -182,6 +197,7 @@ class MainActivity : AppCompatActivity() {
             imeVisible = ime.bottom > 0
             v.setPadding(bars.left, bars.top, bars.right, if (imeVisible) ime.bottom else 0)
             b.bottomNav.visibility = if (imeVisible || customView != null) View.GONE else View.VISIBLE
+            updateAdBar()
             insets
         }
     }
@@ -335,6 +351,7 @@ class MainActivity : AppCompatActivity() {
                 syncTab(url)
                 injectAppMode(view, url)
                 hideSkeleton()
+                Ads.onPageFinished(this@MainActivity, url)
                 if (focusSearchOnFinish && Site.logicalPath(Uri.parse(url.orEmpty())) == "/catalogo") {
                     focusSearchOnFinish = false
                     focusSearch()
@@ -404,6 +421,7 @@ class MainActivity : AppCompatActivity() {
                 b.topBar.visibility = View.GONE
                 b.loadBar.visibility = View.GONE
                 b.bottomNav.visibility = View.GONE
+                b.adContainer.visibility = View.GONE
                 b.fullscreenContainer.visibility = View.VISIBLE
                 b.fullscreenContainer.addView(
                     view,
@@ -430,6 +448,7 @@ class MainActivity : AppCompatActivity() {
                 customCallback?.onCustomViewHidden()
                 customView = null
                 customCallback = null
+                updateAdBar()
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 WindowInsetsControllerCompat(window, b.root).show(WindowInsetsCompat.Type.systemBars())
             }

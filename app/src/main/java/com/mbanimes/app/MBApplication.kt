@@ -12,6 +12,7 @@ class MBApplication : Application() {
         Net.init(this)
         Session.init(this)
         DownloadStore.init(this)
+        Ads.init(this)
         if (Build.VERSION.SDK_INT >= 26) {
             val channel = NotificationChannel(
                 CHANNEL_DOWNLOADS,
