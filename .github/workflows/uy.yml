@@ -1,0 +1,56 @@
+name: Build debug
+
+# Sem secrets nem variáveis. Aceita o projeto já extraído OU o .zip enviado para o repositório.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Encontrar o projeto
+        id: proj
+        shell: bash
+        run: |
+          procurar() { find "$1" -name settings.gradle.kts -printf '%h' -quit; }
+          DIR=$(procurar "$GITHUB_WORKSPACE")
+          if [ -z "$DIR" ]; then
+            mkdir -p "$RUNNER_TEMP/zips"
+            while IFS= read -r -d '' z; do
+              unzip -q -o "$z" -d "$RUNNER_TEMP/zips/$(basename "$z" .zip)"
+            done < <(find "$GITHUB_WORKSPACE" -name '*.zip' -print0)
+            DIR=$(procurar "$RUNNER_TEMP/zips")
+          fi
+          [ -n "$DIR" ] || { echo "::error::Projeto não encontrado. Envia o .zip da app ou os ficheiros extraídos."; exit 1; }
+          rm -f "$DIR/local.properties"
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Compilar (debug)
+        env:
+          DIR: ${{ steps.proj.outputs.dir }}
+        run: |
+          gradle -p "$DIR" --no-daemon assembleDebug
+          mkdir -p saida
+          cp "$DIR"/app/build/outputs/apk/debug/*.apk saida/MB-Animes-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: saida/MB-Animes-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+          
