@@ -12,7 +12,6 @@ import java.security.MessageDigest
 import com.startapp.sdk.adsbase.Ad
 import com.startapp.sdk.adsbase.adlisteners.AdEventListener
 import com.startapp.sdk.adsbase.StartAppAd
-import com.startapp.sdk.adsbase.AdMode
 import com.startapp.sdk.adsbase.adlisteners.AdDisplayListener
 
 /** Ponte entre o JavaScript do site (window.MBApp) e o gestor de downloads nativo. */
@@ -93,7 +92,7 @@ class WebBridge(private val activity: MainActivity) {
             startDownload(item)
         }
         try {
-            ad.loadAd(AdMode.AUTOMATIC, object : AdEventListener {
+            ad.loadAd(object : AdEventListener {
                 override fun onReceiveAd(loadedAd: Ad) {
                     ad.showAd(object : AdDisplayListener {
                         override fun adHidden(ad: Ad) = continueOnce()
