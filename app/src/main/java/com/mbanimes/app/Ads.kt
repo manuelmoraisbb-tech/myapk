@@ -2,41 +2,46 @@ package com.mbanimes.app
 
 import android.app.Activity
 import android.app.Application
-import android.net.Uri
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.Toast
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.startapp.sdk.ads.banner.Banner
 import com.startapp.sdk.adsbase.Ad
 import com.startapp.sdk.adsbase.StartAppAd
 import com.startapp.sdk.adsbase.StartAppSDK
+import com.startapp.sdk.adsbase.VideoListener
 import com.startapp.sdk.adsbase.adlisteners.AdEventListener
 
 /**
  * Anúncios Start.io.
  *  - Banner fixo por baixo do conteúdo (nunca em ecrã inteiro, nem com o teclado aberto, nem no player offline).
- *  - Ecrã inteiro só ao abrir um episódio, com limite de frequência: os primeiros [firstFree] episódios são sem
- *    anúncio e depois um a cada [every] episódios, com pelo menos [minGapMs] entre anúncios.
- * O site pode ajustar/desligar tudo em /api/v1/config -> "ads" (ver RemoteConfig). Em debug usa sempre anúncios de teste.
+ *  - VÍDEO PREMIADO: cada episódio visto OU descarregado gasta 1 crédito. Com [perReward] créditos (3 por omissão),
+ *    ao tentar abrir/baixar o episódio seguinte o utilizador escolhe ver um vídeo curto e ganha mais [perReward].
+ *    O mesmo episódio (ver + baixar) conta uma só vez. Se o vídeo não carregar, o utilizador NÃO fica bloqueado.
+ * O site liga/desliga e ajusta tudo em /api/v1/config -> "ads" (ver RemoteConfig). Builds debug/teste usam anúncios de teste.
  */
 object Ads {
     private const val TAG = "MBAds"
+    private const val PREFS = "mb_rewards"
+    private const val LOAD_TIMEOUT_MS = 8000L
 
     @Volatile
     var enabled = BuildConfig.ADS_ENABLED
         private set
 
     private var initialized = false
-    private var firstFree = 2
-    private var every = 3
-    private var minGapMs = 5 * 60_000L
+    private var rewardedOn = true
+    private var perReward = 3
 
-    private var opens = 0
-    private var lastEpisodeUrl = ""
-    private var lastShown = 0L
-
-    private var interstitial: StartAppAd? = null
+    private var credits = -1                       // -1 = ainda não lido das preferências
+    private val counted = HashSet<String>()        // episódios já contados nesta sessão
+    private var rewarded: StartAppAd? = null
     private var ready = false
     private var loading = false
     private var generation = 0
@@ -44,18 +49,18 @@ object Ads {
     fun init(app: Application) {
         if (initialized || !enabled) return
         initialized = true
-        StartAppSDK.setTestAdsEnabled(BuildConfig.DEBUG)   // nunca cliques em anúncios reais da tua própria app
+        StartAppSDK.setTestAdsEnabled(BuildConfig.TEST_ADS)   // builds de teste/debug: anúncios de teste (nunca cliques em anúncios reais da tua app)
         StartAppSDK.initParams(app, BuildConfig.STARTAPP_APP_ID)
-            .setReturnAdsEnabled(false)                   // sem anúncio ao voltar para a app
+            .setReturnAdsEnabled(false)                      // sem anúncio ao voltar para a app
             .init()
     }
 
     /** Valores vindos do site (/api/v1/config -> ads). Valores absurdos são corrigidos. */
-    fun configure(enabled: Boolean, firstFree: Int, every: Int, minGapSec: Int) {
+    @Synchronized
+    fun configure(enabled: Boolean, rewarded: Boolean, episodesPerReward: Int) {
         this.enabled = enabled && BuildConfig.ADS_ENABLED
-        this.firstFree = firstFree.coerceAtLeast(0)
-        this.every = every.coerceAtLeast(1)
-        this.minGapMs = minGapSec.coerceAtLeast(30) * 1000L
+        this.rewardedOn = rewarded
+        this.perReward = episodesPerReward.coerceIn(1, 20)
     }
 
     fun bannerAllowed(): Boolean = enabled && initialized
@@ -73,53 +78,162 @@ object Ads {
         )
     }
 
-    /** Prepara o anúncio de ecrã inteiro em segundo plano (ligado à activity que o vai mostrar). */
+    // ------------------------------------------------------------------ vídeo premiado
+
+    private fun rewardActive() = enabled && initialized && rewardedOn
+
+    /** "slug/temporada/episódio" a partir de /assistir/slug/T/E (null se não for um episódio). */
+    fun episodeKey(path: String): String? =
+        Regex("^/assistir/([^/]+)/(\\d+)/(\\d+)/?$").find(path)?.let { "${it.groupValues[1]}/${it.groupValues[2]}/${it.groupValues[3]}" }
+
+    @Synchronized
+    private fun loadCredits(ctx: Context): Int {
+        if (credits < 0) credits = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("credits", perReward)
+        return credits
+    }
+
+    @Synchronized
+    private fun saveCredits(ctx: Context, value: Int) {
+        credits = value.coerceAtLeast(0)
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("credits", credits).apply()
+    }
+
+    /** true = acabaram os créditos: para abrir/baixar este episódio é preciso ver o vídeo. */
+    @Synchronized
+    fun needsReward(ctx: Context, key: String): Boolean {
+        if (!rewardActive() || key in counted) return false
+        return loadCredits(ctx) <= 0
+    }
+
+    /** Gasta 1 crédito por episódio (visto ou descarregado); o mesmo episódio só conta uma vez. */
+    @Synchronized
+    fun consume(activity: Activity, key: String) {
+        if (!rewardActive() || !counted.add(key)) return
+        saveCredits(activity, loadCredits(activity) - 1)
+        preload(activity)
+    }
+
+    private fun grant(ctx: Context, key: String) {
+        synchronized(this) {
+            counted.add(key)
+            saveCredits(ctx, perReward - 1)      // este episódio já gasta o primeiro dos novos créditos
+        }
+    }
+
+    /** Prepara o vídeo premiado em segundo plano quando o próximo episódio já vai precisar dele. */
+    @Synchronized
     fun preload(activity: Activity) {
-        if (!enabled || !initialized || ready || loading) return
+        if (!rewardActive() || ready || loading || loadCredits(activity) > 1) return
         loading = true
         val gen = generation
         val ad = StartAppAd(activity)
-        interstitial = ad
-        ad.loadAd(object : AdEventListener {
+        ad.loadAd(StartAppAd.AdMode.REWARDED_VIDEO, object : AdEventListener {
             override fun onReceiveAd(received: Ad) {
-                if (gen != generation) return
-                loading = false
-                ready = true
+                synchronized(this@Ads) {
+                    if (gen != generation) return
+                    loading = false
+                    ready = true
+                    rewarded = ad
+                }
             }
 
             override fun onFailedToReceiveAd(failed: Ad?) {
-                if (gen != generation) return
-                loading = false
-                interstitial = null
-                Log.d(TAG, "interstitial: sem anúncio agora")
+                synchronized(this@Ads) {
+                    if (gen != generation) return
+                    loading = false
+                }
+                Log.d(TAG, "vídeo premiado: sem anúncio agora")
             }
         })
     }
 
-    /** Chamado quando uma página acaba de carregar: conta os episódios abertos e decide se mostra o anúncio. */
-    fun onPageFinished(activity: Activity, url: String?) {
-        if (!enabled || !initialized || url.isNullOrEmpty()) return
-        if (!Site.logicalPath(Uri.parse(url)).startsWith("/assistir")) return
-        if (url == lastEpisodeUrl) return        // recarregar a mesma página não conta
-        lastEpisodeUrl = url
-        opens++
-        if (opens <= firstFree || (opens - firstFree - 1) % every != 0) return
-        if (System.currentTimeMillis() - lastShown < minGapMs) return
-        val ad = interstitial
-        if (!ready || ad == null) {
-            preload(activity)
+    /**
+     * Pergunta ao utilizador se quer ver o vídeo. [onResult](true) = pode continuar (viu o vídeo, ou não havia anúncio);
+     * [onResult](false) = escolheu não ver. Se fechar o vídeo antes do fim, não há resultado e pode tentar de novo.
+     */
+    fun requireReward(activity: Activity, key: String, onResult: (Boolean) -> Unit) {
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.reward_title)
+            .setMessage(activity.getString(R.string.reward_message, perReward))
+            .setPositiveButton(R.string.reward_watch) { _, _ -> showRewarded(activity, key, onResult) }
+            .setNegativeButton(R.string.reward_not_now) { _, _ -> onResult(false) }
+            .setOnCancelListener { onResult(false) }
+            .show()
+    }
+
+    private fun showRewarded(activity: Activity, key: String, onResult: (Boolean) -> Unit) {
+        var ad: StartAppAd? = null
+        synchronized(this) {
+            if (ready && rewarded != null) {
+                ad = rewarded
+                rewarded = null
+                ready = false
+            }
+        }
+        val prepared = ad
+        if (prepared != null) {
+            present(activity, prepared, key, onResult)
             return
         }
-        ready = false
-        interstitial = null
-        lastShown = System.currentTimeMillis()
+        // não estava pronto: carrega agora (máx. 8 s). Sem anúncio, deixa passar: o utilizador não fica bloqueado
+        val progress = MaterialAlertDialogBuilder(activity)
+            .setMessage(R.string.reward_loading)
+            .setCancelable(false)
+            .show()
+        val handler = Handler(Looper.getMainLooper())
+        var finished = false
+        val noAd = Runnable {
+            if (!finished) {
+                finished = true
+                progress.dismiss()
+                grant(activity, key)
+                onResult(true)
+            }
+        }
+        handler.postDelayed(noAd, LOAD_TIMEOUT_MS)
+        val fresh = StartAppAd(activity)
+        fresh.loadAd(StartAppAd.AdMode.REWARDED_VIDEO, object : AdEventListener {
+            override fun onReceiveAd(received: Ad) {
+                activity.runOnUiThread {
+                    if (finished) return@runOnUiThread
+                    finished = true
+                    handler.removeCallbacks(noAd)
+                    progress.dismiss()
+                    present(activity, fresh, key, onResult)
+                }
+            }
+
+            override fun onFailedToReceiveAd(failed: Ad?) {
+                activity.runOnUiThread {
+                    if (finished) return@runOnUiThread
+                    finished = true
+                    handler.removeCallbacks(noAd)
+                    progress.dismiss()
+                    grant(activity, key)
+                    onResult(true)
+                }
+            }
+        })
+    }
+
+    private fun present(activity: Activity, ad: StartAppAd, key: String, onResult: (Boolean) -> Unit) {
+        ad.setVideoListener(object : VideoListener {
+            override fun onVideoCompleted() {
+                activity.runOnUiThread {
+                    grant(activity, key)
+                    Toast.makeText(activity, activity.getString(R.string.reward_granted, perReward), Toast.LENGTH_SHORT).show()
+                    onResult(true)
+                }
+            }
+        })
         ad.showAd()
     }
 
-    /** A activity vai desaparecer: larga o anúncio preparado (está ligado a ela). */
+    /** A activity vai desaparecer: larga o vídeo preparado (está ligado a ela). */
+    @Synchronized
     fun release() {
         generation++
-        interstitial = null
+        rewarded = null
         ready = false
         loading = false
     }

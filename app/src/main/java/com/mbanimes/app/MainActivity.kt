@@ -351,7 +351,6 @@ class MainActivity : AppCompatActivity() {
                 syncTab(url)
                 injectAppMode(view, url)
                 hideSkeleton()
-                Ads.onPageFinished(this@MainActivity, url)
                 if (focusSearchOnFinish && Site.logicalPath(Uri.parse(url.orEmpty())) == "/catalogo") {
                     focusSearchOnFinish = false
                     focusSearch()
@@ -379,6 +378,16 @@ class MainActivity : AppCompatActivity() {
                 if ((uri.scheme == "http" || uri.scheme == "https") && isSiteUri(uri)) {
                     // corrige links "bonitos" (ex.: do "Continuar a ver") que cairiam na página inicial
                     val fixed = Site.normalize(uri)
+                    // vídeo premiado: a cada N episódios (ver ou baixar) pede para ver um vídeo curto
+                    val epKey = if (request?.isForMainFrame != false) Ads.episodeKey(Site.logicalPath(uri)) else null
+                    if (epKey != null) {
+                        if (Ads.needsReward(this@MainActivity, epKey)) {
+                            val target = fixed ?: s
+                            Ads.requireReward(this@MainActivity, epKey) { ok -> if (ok) view?.loadUrl(target) }
+                            return true
+                        }
+                        Ads.consume(this@MainActivity, epKey)
+                    }
                     if (fixed != null) {
                         view?.loadUrl(fixed)
                         return true

@@ -87,3 +87,6 @@ lint/tmp/
 *.keystore
 keystore.properties
 keystore.b64.txt
+
+# Chave só para builds de TESTE (de propósito no repositório; não é segura)
+!teste-assinatura.keystore

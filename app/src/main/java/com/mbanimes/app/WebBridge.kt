@@ -1,6 +1,7 @@
 package com.mbanimes.app
 
 import android.webkit.JavascriptInterface
+import android.widget.Toast
 import com.mbanimes.app.download.DlState
 import com.mbanimes.app.download.DownloadItem
 import com.mbanimes.app.download.DownloadStore
@@ -55,12 +56,32 @@ class WebBridge(private val activity: MainActivity) {
             )
             val base = if (old != null && old.url == url && old.state != DlState.DONE) old else fresh
 
-            activity.runOnUiThread { activity.ensureNotificationPermission() }
-            Downloads.start(ctx, base)
+            // vídeo premiado: cada download também gasta 1 crédito (o mesmo episódio visto + baixado conta uma vez)
+            if (slug.isNotEmpty() && ep > 0) {
+                val key = "$slug/$season/$ep"
+                if (Ads.needsReward(ctx, key)) {
+                    activity.runOnUiThread {
+                        Ads.requireReward(activity, key) { ok ->
+                            if (ok) {
+                                begin(base)
+                                Toast.makeText(activity, R.string.reward_added, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    return "reward"
+                }
+                activity.runOnUiThread { Ads.consume(activity, key) }
+            }
+            begin(base)
             "ok"
         } catch (e: Exception) {
             "error:" + (e.message ?: "falha")
         }
+    }
+
+    private fun begin(base: DownloadItem) {
+        activity.runOnUiThread { activity.ensureNotificationPermission() }
+        Downloads.start(activity.applicationContext, base)
     }
 
     @JavascriptInterface

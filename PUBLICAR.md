@@ -1,3 +1,12 @@
+# Versão de TESTE (sem secrets nem variables)
+1. Põe o teu ID do Start.io em `gradle.properties`: `startappAppId=O_TEU_ID` (não é segredo: vai dentro do APK).
+2. Envia tudo para o GitHub (inclui `teste-assinatura.keystore`, de propósito).
+3. **Actions → "Build de teste (sem secrets)" → Run workflow.** No fim, descarrega o APK em *Artifacts*.
+
+O APK de teste é assinado com uma chave de teste que está no repositório (qualquer pessoa a tem), mostra anúncios de **teste** e instala ao lado do app real (`com.mbanimes.app.teste`). **Nunca o publiques**: para a versão final segue as instruções abaixo.
+
+---
+
 # Publicar o MB Animes (APK/AAB assinados)
 
 ## Uma vez só
@@ -9,7 +18,9 @@
 2. **GitHub → Settings → Secrets and variables → Actions → New repository secret** (4 secrets):
    `KEYSTORE_BASE64` (conteúdo de `keystore.b64.txt`), `KEYSTORE_PASSWORD`, `KEY_ALIAS` (`mbanimes`), `KEY_PASSWORD`.
    Depois apaga o `keystore.b64.txt`.
-3. Confirma `SITE_URL` em `app/build.gradle.kts` e `android:host` em `AndroidManifest.xml` (têm de ser o domínio atual do site).
+3. **Anúncios (Start.io):** o ID vem de `gradle.properties` (`startappAppId=...`) ou, se preferires, da variável `STARTAPP_APP_ID` do GitHub.
+   O workflow recusa publicar com o ID de demonstração, para nunca sair um app com anúncios de teste. Versão sem anúncios: variável `ADS_ENABLED` = `false`.
+4. Confirma `SITE_URL` em `app/build.gradle.kts` e `android:host` em `AndroidManifest.xml` (têm de ser o domínio atual do site).
 
 ## A cada versão
 1. Sobe `versionName` em `app/build.gradle.kts` (ex.: `1.3.1`).

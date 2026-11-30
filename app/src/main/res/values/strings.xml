@@ -57,4 +57,12 @@
     <string name="update_available_text">Há uma versão nova do MB Animes com melhorias e correções.</string>
     <string name="update_now">Atualizar</string>
     <string name="update_later">Agora não</string>
+
+    <string name="reward_title">Continuar a assistir</string>
+    <string name="reward_message">Vê um vídeo curto e ganha mais %1$d episódios (ver ou baixar). É assim que o MB Animes continua grátis.</string>
+    <string name="reward_watch">Ver vídeo</string>
+    <string name="reward_not_now">Agora não</string>
+    <string name="reward_loading">A preparar o vídeo…</string>
+    <string name="reward_granted">Desbloqueaste %1$d episódios. Bom proveito!</string>
+    <string name="reward_added">Adicionado aos downloads.</string>
 </resources>

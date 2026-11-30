@@ -1,7 +1,17 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+// Assinatura de release: lê keystore.properties (local) ou variáveis de ambiente (GitHub Actions).
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun secret(prop: String, env: String): String? =
+    (keystoreProps.getProperty(prop) ?: System.getenv(env))?.takeIf { it.isNotBlank() }
 
 android {
     namespace = "com.mbanimes.app"
@@ -19,20 +29,54 @@ android {
         buildConfigField("String", "SITE_URL", "\"https://mb-animes.ct.ws\"")
         // false = o site usa index.php?r=/rota (sem rewrite, como no InfinityFree); true = URLs bonitos (/catalogo)
         buildConfigField("boolean", "PRETTY_URLS", "false")
-        // Versão de teste: ID de demonstração da Start.io (só anúncios de teste, sem receita).
-        buildConfigField("String", "STARTAPP_APP_ID", "\"205489527\"")
-        buildConfigField("boolean", "ADS_ENABLED", "true")
+        // Anúncios Start.io. ID do portal.start.io: variável STARTAPP_APP_ID (GitHub Actions) ou startappAppId em keystore.properties.
+        // Sem ID usa o ID de DEMONSTRAÇÃO da Start.io (só anúncios de teste). ADS_ENABLED=false gera um app sem anúncios.
+        val startappId = secret("startappAppId", "STARTAPP_APP_ID")
+            ?: (project.findProperty("startappAppId") as String?)?.trim()?.takeIf { it.isNotEmpty() }   // gradle.properties (não é segredo)
+            ?: "205489527"
+        buildConfigField("String", "STARTAPP_APP_ID", "\"$startappId\"")
+        buildConfigField("boolean", "ADS_ENABLED", (secret("adsEnabled", "ADS_ENABLED") != "false").toString())
+        // true = anúncios de TESTE da Start.io (build de teste ou debug). Na release oficial é false.
+        buildConfigField("boolean", "TEST_ADS", (System.getenv("TEST_BUILD") == "true").toString())
+    }
+
+    signingConfigs {
+        create("release") {
+            val path = secret("storeFile", "KEYSTORE_FILE")
+            if (path != null) {
+                storeFile = rootProject.file(path)
+                storePassword = secret("storePassword", "KEYSTORE_PASSWORD")
+                keyAlias = secret("keyAlias", "KEY_ALIAS")
+                keyPassword = secret("keyPassword", "KEY_PASSWORD")
+            }
+        }
+        // Chave só para builds de TESTE (sem secrets): está no repositório, qualquer pessoa a tem. NUNCA para publicar.
+        create("teste") {
+            storeFile = rootProject.file("teste-assinatura.keystore")
+            storePassword = "android"
+            keyAlias = "mbteste"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            buildConfigField("boolean", "TEST_ADS", "true")
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (secret("storeFile", "KEYSTORE_FILE") != null) {
+                signingConfig = signingConfigs.getByName("release")
+            } else if (System.getenv("TEST_BUILD") == "true") {
+                // build de teste: R8 ligado como na versão final, mas chave de teste e outro nome de pacote (instala ao lado do app real)
+                signingConfig = signingConfigs.getByName("teste")
+                applicationIdSuffix = ".teste"
+                versionNameSuffix = "-teste"
+            }
         }
     }
 

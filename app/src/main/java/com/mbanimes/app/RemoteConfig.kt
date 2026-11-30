@@ -42,9 +42,8 @@ object RemoteConfig {
         c.optJSONObject("ads")?.let { ads ->
             Ads.configure(
                 ads.optBoolean("enabled", true),
-                ads.optInt("firstFree", 2),
-                ads.optInt("every", 3),
-                ads.optInt("minGapSec", 300)
+                ads.optBoolean("rewarded", true),
+                ads.optInt("episodesPerReward", 3)
             )
             (a as? MainActivity)?.refreshAds()
         }
